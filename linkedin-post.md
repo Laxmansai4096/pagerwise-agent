@@ -10,6 +10,6 @@ Pagerwise searches Hindsight before suggesting next steps.
 
 The shift: from “restart it” to “check pool reuse and retries; here’s last time’s failed fix.”
 
-Repo: https://github.com/Laxmansai4096/hackathon · Built with @Code.in
+Repo: https://github.com/Laxmansai4096/pagerwise-agent · Built with @Code.in
 
 #AIAgents #Hindsight #AgentMemory #SRE
