@@ -1,0 +1,11 @@
+.git
+.env
+.venv
+venv
+__pycache__
+*.py[cod]
+*.sqlite3
+FDE labs notes
+article.md
+linkedin-post.md
+video-script.md
