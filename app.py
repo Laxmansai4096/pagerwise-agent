@@ -376,6 +376,13 @@ def get_hindsight_client() -> Any | None:
         raise HTTPException(503, "Hindsight client is unavailable or not installed") from exc
 
 
+async def _call_hindsight(client: Any, sync_method: str, async_method: str, **kwargs: Any) -> Any:
+    """Call the async Hindsight SDK method inside the active event loop when available."""
+    if hasattr(client, async_method):
+        return await getattr(client, async_method)(**kwargs)
+    return await run_in_threadpool(getattr(client, sync_method), **kwargs)
+
+
 def record_text(record: dict[str, Any]) -> str:
     return (
         f"Incident ID: {record['id']}\n"
@@ -446,12 +453,15 @@ def local_recall(query: str, tenant_id: str) -> list[dict[str, Any]]:
     ]
 
 
-def hindsight_recall(query: str, tenant_id: str) -> list[dict[str, Any]]:
+async def hindsight_recall(query: str, tenant_id: str) -> list[dict[str, Any]]:
     client = get_hindsight_client()
     if client is None:
         return local_recall(query, tenant_id)
     try:
-        result = client.recall(
+        result = await _call_hindsight(
+            client,
+            "recall",
+            "arecall",
             bank_id=tenant_bank_id(tenant_id),
             query=query,
             budget="mid",
@@ -484,7 +494,7 @@ def hindsight_recall(query: str, tenant_id: str) -> list[dict[str, Any]]:
     return memories
 
 
-def retrieve_memories(query: str, tenant_id: str) -> tuple[list[dict[str, Any]], str, bool]:
+async def retrieve_memories(query: str, tenant_id: str) -> tuple[list[dict[str, Any]], str, bool]:
     bank_id = tenant_bank_id(tenant_id) if HINDSIGHT_URL else tenant_id
     key = "recall:" + hashlib.sha256(
         f"{bank_id}\0{query.strip().lower()}".encode("utf-8")
@@ -492,7 +502,7 @@ def retrieve_memories(query: str, tenant_id: str) -> tuple[list[dict[str, Any]],
     cached = cache.get(key, tenant_id)
     if cached is not None:
         return cached, "cache", True
-    memories = hindsight_recall(query, tenant_id)
+    memories = await hindsight_recall(query, tenant_id)
     backend = "hindsight" if HINDSIGHT_URL else "local demo"
     cache.set(key, memories, tenant_id)
     return memories, backend, False
@@ -923,7 +933,7 @@ def list_runbooks(request: Request) -> list[dict[str, Any]]:
 
 
 @app.get("/api/lessons")
-def synthesize_lessons(request: Request) -> dict[str, Any]:
+async def synthesize_lessons(request: Request) -> dict[str, Any]:
     tenant_id = request.state.tenant_id
     rows = list_incidents(request)
     runbooks = compute_runbook_stats(rows)
@@ -935,9 +945,12 @@ def synthesize_lessons(request: Request) -> dict[str, Any]:
     started = time.monotonic()
     client = get_hindsight_client()
     source = "local synthesis"
-    if client is not None and hasattr(client, "reflect"):
+    if client is not None and (hasattr(client, "areflect") or hasattr(client, "reflect")):
         try:
-            response = client.reflect(
+            response = await _call_hindsight(
+                client,
+                "reflect",
+                "areflect",
                 bank_id=tenant_bank_id(tenant_id),
                 query=(
                     "Across all retained production incidents, summarize the recurring failure "
@@ -984,14 +997,17 @@ def list_incidents(request: Request) -> list[dict[str, Any]]:
 
 
 @app.post("/api/seed")
-def seed_memories(request: Request) -> dict[str, Any]:
+async def seed_memories(request: Request) -> dict[str, Any]:
     tenant_id = request.state.tenant_id
     client = get_hindsight_client()
     if client is None:
         raise HTTPException(400, "Configure Hindsight before seeding Hindsight memories")
     try:
         for record in SEED_INCIDENTS:
-            client.retain(
+            await _call_hindsight(
+                client,
+                "retain",
+                "aretain",
                 bank_id=tenant_bank_id(tenant_id),
                 content=record_text(record),
                 context="Synthetic sample incident for the Pagerwise demo",
@@ -1024,8 +1040,8 @@ async def analyze(request: Request, body: AnalyzeRequest) -> dict[str, Any]:
     recall_ms = 0.0
     if body.use_memory:
         recall_started = time.monotonic()
-        memories, memory_backend, recall_cache_hit = await run_in_threadpool(
-            retrieve_memories, alert_context, tenant_id
+        memories, memory_backend, recall_cache_hit = await retrieve_memories(
+            alert_context, tenant_id
         )
         recall_ms = round((time.monotonic() - recall_started) * 1000, 1)
     llm_started = time.monotonic()
@@ -1054,7 +1070,7 @@ async def analyze(request: Request, body: AnalyzeRequest) -> dict[str, Any]:
 
 
 @app.post("/api/postmortem")
-def save_postmortem(
+async def save_postmortem(
     request: Request,
     body: PostmortemRequest,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
@@ -1096,7 +1112,10 @@ def save_postmortem(
     backend = "local demo"
     if client:
         try:
-            client.retain(
+            await _call_hindsight(
+                client,
+                "retain",
+                "aretain",
                 bank_id=bank_id,
                 content=record_text(record),
                 context="Resolved production incident postmortem",

@@ -47,6 +47,8 @@ The seed scenario is a checkout service with high p95 latency, rising 5xxs, and 
 
 The response should therefore be specific, but conditional:
 
+![Pagerwise side-by-side triage comparison and Hindsight memory evidence panel](docs/screenshot-triage-comparison.png)
+
 ```text
 1. Check connected_clients, pool wait time, and worker file descriptors.
 2. Correlate symptom onset with the latest deploy.
@@ -82,6 +84,8 @@ response = client.reflect(
 ```
 
 Instead of leaving postmortems as isolated documents, `reflect` synthesizes cross-incident rules while the UI groups outcomes by runbook (`RB-REDIS-07`, `RB-PG-12`, `RB-SEARCH-03`) and provides a side-by-side **Compare without memory** baseline against a stateless prompt.
+
+![Pagerwise Memory Explorer showing synthesized cross-incident lessons and runbook track record](docs/screenshot-memory-explorer.png)
 
 ## Memory needs a cost budget
 
