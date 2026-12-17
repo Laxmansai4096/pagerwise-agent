@@ -646,7 +646,7 @@ async def generate_answer(
     payload = {
         "model": LLM_MODEL,
         "temperature": 0.2,
-        "max_tokens": 800,
+        "max_tokens": 1500,
         "messages": [
             {
                 "role": "system",
@@ -752,7 +752,8 @@ async def lifespan(_: FastAPI):
         for tenant_id in TENANT_TOKENS or {"demo-acme": ""}:
             try:
                 client = get_hindsight_client()
-                client.create_bank(
+                await run_in_threadpool(
+                    client.create_bank,
                     bank_id=tenant_bank_id(tenant_id),
                     name=f"Pagerwise {tenant_id} incident memory",
                     background="Incident symptoms, root causes, resolutions, and runbooks.",
